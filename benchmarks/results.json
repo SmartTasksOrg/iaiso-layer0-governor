@@ -1,0 +1,49 @@
+{
+  "env": {
+    "python": "3.13.18",
+    "machine": "x86_64",
+    "system": "Linux",
+    "iaiso": "0.4.1",
+    "n": 50000
+  },
+  "results": [
+    {
+      "op": "admit+release (policy)",
+      "n": 50000,
+      "throughput_per_s": 70913,
+      "mean_us": 13.94,
+      "p50_us": 12.19,
+      "p99_us": 38.55,
+      "max_us": 3450.46
+    },
+    {
+      "op": "lease fence check",
+      "n": 50000,
+      "throughput_per_s": 3687985,
+      "mean_us": 0.2,
+      "p50_us": 0.17,
+      "p99_us": 0.32,
+      "max_us": 451.21
+    },
+    {
+      "op": "audit append (hash-chain)",
+      "n": 25000,
+      "throughput_per_s": 248845,
+      "mean_us": 3.93,
+      "p50_us": 3.59,
+      "p99_us": 8.03,
+      "max_us": 1262.99,
+      "verify_ms_for_25000": 126.85,
+      "verify_ok": true
+    },
+    {
+      "op": "request+heartbeat+release (full)",
+      "n": 10000,
+      "throughput_per_s": 18523,
+      "mean_us": 53.68,
+      "p50_us": 46.58,
+      "p99_us": 106.55,
+      "max_us": 17174.37
+    }
+  ]
+}

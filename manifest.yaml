@@ -1,0 +1,78 @@
+# IAIso Layer 0 governor — bootstrap manifest.
+# `bootstrap.sh` reads this to assemble a running system from uploaded zips with one command, so the
+# whole thing can be reproduced after an environment reset. Components marked required:false are
+# optional slots — supply the zip to wire them in; the governor runs without them.
+
+name: iaiso-layer0-governor
+version: 0.1.0
+spec: 1
+
+# Core supported targets (see README "Supported languages & hardware").
+runtime:
+  language: python
+  python: ">=3.10,<3.13"          # IAIso SDK supports 3.10 / 3.11 / 3.12
+  os: linux                       # enforcement needs Linux; the pure-Python parts run anywhere
+  adapters:
+    microvm:    [firecracker, cloudhypervisor]      # KVM; x86_64 / aarch64; cgroup2; PSI kernel>=4.20
+    general_vm: [libvirt]                            # QEMU/KVM, and via uri also Xen / LXC
+    oci_sandbox:[kata, gvisor]                       # microVM-backed / user-space-kernel OCI runtimes
+    container:  [docker, podman]                     # cgroup2
+    wasm:       [wasmtime, wasmedge]                 # fuel/gas + memory-page limits (arch-neutral)
+    os_sandbox: [nspawn, lxc]                        # systemd-nspawn / LXC; cgroup2
+    requires: [linux, cgroup2, "kvm (microvm/general_vm)", "linux-kernel>=4.20 (PSI)"]
+
+# Python dependencies installed by pip during bootstrap.
+pip:
+  - iaiso==0.4.1                  # github.com/SmartTasksOrg/IAISO — the framework this is Layer 0 for
+  - pyyaml>=6                     # config parsing (optional; a tiny fallback parser ships in the CLI)
+
+# Components assembled from uploaded zips. `file` is looked for in the bootstrap --uploads dir.
+# sha256 "" means "accept any" — fill in the real digest to pin (recommended).
+components:
+  - name: governor-core
+    file: iaiso-governor.zip       # THIS repo
+    sha256: ""
+    dest: .
+    required: true
+    load_order: 0
+
+  # --- optional integration slots (supply your own zips) ------------------------------------
+  - name: iaiso-core
+    file: IAISO.zip                # full framework repo, if you vendor it instead of pip
+    sha256: ""
+    dest: vendor/iaiso
+    required: false
+    load_order: 1
+    note: "Not needed if installing iaiso from PyPI (see pip: above)."
+
+  - name: sprint-battle
+    file: sprint-battle.zip
+    sha256: ""
+    dest: integrations/sprint-battle
+    required: false
+    load_order: 2
+    note: "Not found on PyPI — supply the zip. Expected to expose a module importable from its dest."
+
+  - name: dsmart-dev
+    file: dsmart-dev.zip
+    sha256: ""
+    dest: integrations/dsmart-dev
+    required: false
+    load_order: 3
+    note: "Not found on PyPI — supply the zip."
+
+  - name: atlas-forge
+    file: atlas-forge.zip
+    sha256: ""
+    dest: integrations/atlas-forge
+    required: false
+    load_order: 4
+    note: "Not found on PyPI — supply the zip."
+
+# Run after assembly to confirm a working system.
+verify:
+  - "python3 -m governor selftest"
+
+# How to start (dry-run by default; set dry_run:false in config.yaml to act on the host).
+start:
+  - "python3 -m governor status"

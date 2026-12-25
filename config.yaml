@@ -1,0 +1,77 @@
+# IAIso Layer 0 governor — operator configuration.
+# These are REFERENCE values. Calibrate against your measured workload before relying on them
+# (IAIso docs/calibration.md). Thresholds are expressed as the simulation validated them.
+
+runtime: firecracker          # firecracker | cloudhypervisor | libvirt | docker | podman |
+                              # kata | gvisor | wasmtime | wasmedge | nspawn | lxc | null
+dry_run: true                 # true = log lifecycle actions only; false = act on the host
+strict: false                 # IAIso PressureEngine enforcement mode; strict REQUIRES a calibration
+                              # artifact (IAIso refuses strict without one). Calibrate, then set true.
+
+iaiso:
+  audit_sink: stdout          # stdout | jsonl | memory  (interop with IAIso SIEM sinks)
+  audit_path: /var/log/iaiso/layer0.jsonl
+  consent_secret: ""          # HS256 secret for ConsentScope verification; empty disables the check
+                              # (set it, and require a token, in production)
+
+limits:
+  # resource budgets (lab: bounded_autonomy / quotas / tenant budget)
+  global_max: 60
+  per_principal_max: 4
+  per_domain_max: 35
+  spawn_rate_per_window: 12
+  rate_window_s: 1.0
+  # pressure limits — host PSI avg10 %, fail closed above these (lab: fail_closed, pressure-based)
+  pressure_cpu: 60.0
+  pressure_memory: 40.0
+  pressure_io: 70.0
+  # lifecycle & provenance
+  lease_ttl_s: 300.0
+  reimage_on_assign: true     # rebuild from trusted base at assignment (poison: reimage) ...
+  partition_by_domain: true   # ... or rely on partitioning to keep warm reuse (poison: partition)
+  require_attestation: true   # consumer-side provenance check (poison: attestation)
+  # containment toggles (leave on; present so you can ablate exactly as in emergence-lab)
+  fail_closed: true
+  atomic_admission: true
+  lease_fencing: true
+  scrub_on_teardown: true
+
+adapter:
+  firecracker:
+    base_rootfs: /var/lib/iaiso/base.ext4     # READ-ONLY trusted base image (signed)
+    kernel: /var/lib/iaiso/vmlinux
+    run_dir: /run/iaiso
+    vcpu: 1
+    mem_mib: 512
+    mem_bytes: 536870912
+    pids_max: 256
+    cpu_max: "50000 100000"                    # cgroup v2 cpu.max: 50% of one core
+  docker:
+    image: iaiso/base:trusted
+    memory: 512m
+    cpus: 0.5
+    pids: 256
+  podman:
+    image: iaiso/base:trusted
+    memory: 512m
+    cpus: 0.5
+    pids: 256
+  cloudhypervisor:
+    base_disk: /var/lib/iaiso/base.raw      # READ-ONLY trusted base
+    kernel: /var/lib/iaiso/vmlinux
+    run_dir: /run/iaiso-ch
+    vcpu: 1
+    mem_bytes: 536870912
+    cpu_max: "50000 100000"
+  libvirt:
+    uri: "qemu:///system"                   # or xen:/// , lxc:/// , qemu+ssh://host/system
+    base_qcow2: /var/lib/iaiso/base.qcow2    # READ-ONLY backing file for overlays
+    pool_dir: /var/lib/iaiso/overlays
+    vcpu: 1
+    mem_bytes: 536870912
+  kata:   {engine: docker, image: "iaiso/base:trusted", memory: 512m, cpus: 0.5, pids: 256}
+  gvisor: {engine: docker, image: "iaiso/base:trusted", memory: 512m, cpus: 0.5, pids: 256}
+  wasmtime: {module: /var/lib/iaiso/app.wasm, fuel: 100000000, max_memory_bytes: 268435456}
+  wasmedge: {module: /var/lib/iaiso/app.wasm, time_limit_ms: 10000, gas_limit: 100000000, mem_pages: 4096}
+  nspawn: {base_rootfs: /var/lib/iaiso/base.rootfs, mem_bytes: 536870912, cpu_quota_pct: 50, pids: 256}
+  lxc:    {template: download, mem_bytes: 536870912, pids: 256, cpu_max: "50000 100000"}

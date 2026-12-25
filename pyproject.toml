@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "iaiso-layer0-governor"
+version = "0.1.0"
+description = "IAIso Layer 0 — out-of-process pressure-based resource governance for Firecracker and other VM/container runtimes"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "SmartTasksOrg / IAIso contributors" }]
+keywords = ["iaiso", "firecracker", "cloud-hypervisor", "sandbox", "governance",
+            "pressure", "cgroups", "multi-tenant", "containment", "layer0"]
+classifiers = [
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Operating System :: POSIX :: Linux",
+  "Intended Audience :: Developers",
+  "Topic :: Security",
+]
+dependencies = []
+
+[project.optional-dependencies]
+iaiso = ["iaiso>=0.4,<0.5"]      # full framework interop (PressureEngine, ConsentScope, AuditEvent)
+yaml = ["pyyaml>=6"]             # config.yaml parsing (a tiny fallback parser ships without it)
+all = ["iaiso>=0.4,<0.5", "pyyaml>=6"]
+
+[project.urls]
+Homepage = "https://github.com/SmartTasksOrg/IAISO"
+Issues = "https://github.com/SmartTasksOrg/IAISO/issues"
+
+[project.scripts]
+iaiso-governor = "governor.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["governor*"]

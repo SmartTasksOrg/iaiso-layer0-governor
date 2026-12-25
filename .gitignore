@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+_iaiso_run/
+*.egg-info/
+build/
+dist/
+.venv/
+integrations/*/   # vendored third-party plugin zips extracted by bootstrap.sh
+!integrations/example/
