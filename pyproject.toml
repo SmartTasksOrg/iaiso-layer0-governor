@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "iaiso-layer0-governor"
-version = "0.4.0"
+dynamic = ["version"]   # read from governor/_version.py — single source of truth
 description = "IAIso Layer 0 — out-of-process pressure-based resource governance for Firecracker and other VM/container runtimes"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -36,6 +36,9 @@ Issues = "https://github.com/SmartTasksOrg/IAISO/issues"
 
 [project.scripts]
 iaiso-governor = "governor.__main__:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "governor._version.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["governor*"]

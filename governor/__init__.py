@@ -11,4 +11,4 @@ from .trust import TrustMeter, TrustResult
 from .hardware_kill import HardwareKill
 __all__ = ["Governor", "Limits", "Denied", "Lease", "PressureReader",
            "PowerController", "TrustMeter", "TrustResult", "HardwareKill"]
-__version__ = "0.4.0"
+from ._version import __version__
