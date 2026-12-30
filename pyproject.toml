@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "iaiso-layer0-governor"
-version = "0.2.0"
+version = "0.3.0"
 description = "IAIso Layer 0 — out-of-process pressure-based resource governance for Firecracker and other VM/container runtimes"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -26,7 +26,8 @@ dependencies = []
 [project.optional-dependencies]
 iaiso = ["iaiso>=0.4,<0.5"]      # full framework interop (PressureEngine, ConsentScope, AuditEvent)
 yaml = ["pyyaml>=6"]             # config.yaml parsing (a tiny fallback parser ships without it)
-all = ["iaiso>=0.4,<0.5", "pyyaml>=6"]
+egress = ["sf-smartgate>=0.1.1"] # pressure-gated egress bridge (governor.integrations.smartgate_egress)
+all = ["iaiso>=0.4,<0.5", "pyyaml>=6", "sf-smartgate>=0.1.1"]
 
 [project.urls]
 Homepage = "https://github.com/SmartTasksOrg/IAISO"
