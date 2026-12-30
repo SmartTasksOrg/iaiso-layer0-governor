@@ -30,6 +30,13 @@ except Exception:  # pragma: no cover - exercised only when the extra is absent
     HAVE_SMARTGATE = False
     Blocked = Exception  # type: ignore
 
+try:
+    # Fleet-wide, fail-closed consent (revoke once -> denied everywhere; missing -> deny).
+    from sf_consentsync import effective as _consent_effective
+    HAVE_CONSENTSYNC = True
+except Exception:  # pragma: no cover
+    HAVE_CONSENTSYNC = False
+
 
 def _clamp01(x: float) -> float:
     return 0.0 if x < 0 else (1.0 if x > 1 else float(x))
@@ -88,14 +95,47 @@ def pressure_scalar(governor, env_id=None) -> float:
                         vals.get("io", 0.0) / 100.0))
 
 
-class EgressBroker:
-    """One broker per host; one sf-smartgate Gate carries the shared audit chain."""
+def default_consent_domain(endpoint: str, tier: str) -> str:
+    """The consent domain an egress is checked against. Default keys on the risk tier so a
+    grant/revocation covers a whole tier; override for per-endpoint consent."""
+    return f"egress:{tier}"
 
-    def __init__(self, governor=None, gate: "Gate" = None, policy_doc: dict = None):
+
+class EgressBroker:
+    """One broker per host; one sf-smartgate Gate carries the shared audit chain.
+
+    Optional fail-closed consent: pass a `consent_state` (an sf_consentsync.ConsentState kept
+    in sync across the fleet). Before any egress is scored, the broker checks consent for
+    (agent_id, domain); an unknown / revoked / expired / under-level grant denies the egress
+    everywhere at once, and the check is written to the audit chain. Consent is checked FIRST,
+    so a revocation cuts egress regardless of pressure or tier.
+    """
+
+    def __init__(self, governor=None, gate: "Gate" = None, policy_doc: dict = None,
+                 consent_state=None, consent_domain=None, required_level: int = 0, clock=None):
         if not HAVE_SMARTGATE:
             raise RuntimeError("sf-smartgate is not installed (pip install sf-smartgate)")
         self.governor = governor
         self.gate = gate or Gate(policy=Policy(policy_doc or EGRESS_POLICY_DOC))
+        if consent_state is not None and not HAVE_CONSENTSYNC:
+            raise RuntimeError("sf-consentsync is not installed (pip install sf-consentsync)")
+        self.consent_state = consent_state
+        self.consent_domain = consent_domain or default_consent_domain
+        self.required_level = int(required_level)
+        import time as _t
+        self._clock = clock or _t.time
+
+    def check_consent(self, agent_id, endpoint, tier):
+        """Fail-closed consent check for one egress. Returns (allowed, reason, level); also
+        audits the check. No-op (allowed) when no consent_state is configured."""
+        if self.consent_state is None:
+            return True, "no_consent_source", 0
+        domain = self.consent_domain(endpoint, tier)
+        rec = self.consent_state.get(agent_id, domain)
+        allowed, reason, level = _consent_effective(rec, self._clock(), self.required_level)
+        self.gate.audit.append("consent", agent_id=agent_id, domain=domain,
+                               allowed=allowed, reason=reason, level=level)
+        return allowed, reason, level
 
     def _action(self, agent_id, endpoint, tier, pressure, reversible):
         return {"action_id": uuid.uuid4().hex, "agent_id": agent_id,
@@ -109,7 +149,13 @@ class EgressBroker:
 
     def run(self, agent_id, endpoint, tier, fn, *args,
             env_id=None, pressure=None, reversible=True, **kwargs):
-        """Gate an outbound call. allow -> run fn; prompt -> EgressDeferred; block -> Blocked."""
+        """Gate an outbound call. Consent is checked FIRST (fail-closed); then allow -> run fn;
+        prompt -> EgressDeferred; block -> Blocked."""
+        allowed, reason, _level = self.check_consent(agent_id, endpoint, tier)
+        if not allowed:
+            raise Blocked({"action_id": uuid.uuid4().hex, "agent_id": agent_id,
+                           "decision": "block", "score": 10, "level": "consent",
+                           "reasons": ["CONSENT-" + reason.upper()]}, why="consent:" + reason)
         d = self.decide(agent_id, endpoint, tier, env_id=env_id, pressure=pressure, reversible=reversible)
         if d["decision"] == "block":
             raise Blocked(d)

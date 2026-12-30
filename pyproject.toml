@@ -26,8 +26,9 @@ dependencies = []
 [project.optional-dependencies]
 iaiso = ["iaiso>=0.4,<0.5"]      # full framework interop (PressureEngine, ConsentScope, AuditEvent)
 yaml = ["pyyaml>=6"]             # config.yaml parsing (a tiny fallback parser ships without it)
-egress = ["sf-smartgate>=0.1.1"] # pressure-gated egress bridge (governor.integrations.smartgate_egress)
-all = ["iaiso>=0.4,<0.5", "pyyaml>=6", "sf-smartgate>=0.1.1"]
+egress = ["sf-smartgate>=0.1.0"] # pressure-gated egress bridge (governor.integrations.smartgate_egress)
+consent = ["sf-consentsync>=0.1.0"] # fail-closed fleet consent on the egress bridge
+all = ["iaiso>=0.4,<0.5", "pyyaml>=6", "sf-smartgate>=0.1.0", "sf-consentsync>=0.1.0"]
 
 [project.urls]
 Homepage = "https://github.com/SmartTasksOrg/IAISO"
