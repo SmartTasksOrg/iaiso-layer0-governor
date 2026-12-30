@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "iaiso-layer0-governor"
-version = "0.3.0"
+version = "0.4.0"
 description = "IAIso Layer 0 — out-of-process pressure-based resource governance for Firecracker and other VM/container runtimes"
 readme = "README.md"
 requires-python = ">=3.10"
