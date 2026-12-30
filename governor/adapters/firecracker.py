@@ -9,6 +9,7 @@ Governance for Firecracker belongs in the control plane around the VMM, not insi
 Real calls are made when dry_run=False and the host has Firecracker + jailer + cgroup v2. In
 dry_run (default) every action is logged, so the flow is testable anywhere. This is a reference
 integration, not a hardened production daemon — see README 'Production hardening'."""
+import hashlib
 import json
 import os
 import socket
@@ -101,7 +102,43 @@ class FirecrackerAdapter(Adapter):
             os.remove(overlay)   # verified teardown: the writable layer is gone
         return {"destroyed": env_id}
 
+    def _verity_roothash(self):
+        """Read the dm-verity root hash of the base image from the configured file, if any."""
+        path = self.cfg.get("verity_roothash_file")
+        if not path:
+            return None
+        try:
+            with open(path) as f:
+                return f.read().strip().lower()
+        except OSError:
+            return None
+
+    def _base_sha256(self):
+        try:
+            h = hashlib.sha256()
+            with open(self.base_rootfs, "rb") as f:
+                for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                    h.update(chunk)
+            return h.hexdigest()
+        except OSError:
+            return None
+
     def attest(self, env_id):
-        # Reference: trust is established by booting a read-only, signed base image. A real
-        # deployment verifies the base image signature / measured boot here.
+        """Measured boot: the environment boots a read-only base, so its integrity is the
+        base image's measurement. Pin the expected measurement in cfg and this verifies it;
+        a mismatch (tampered/unfrozen base) returns False, which makes the policy engine
+        refuse admission. With nothing pinned it stays permissive (reference posture),
+        preserving the prior behavior.
+
+        Preference order: an expected dm-verity root hash (cheap, the production artifact),
+        then an expected SHA-256 of the base image file."""
+        want_verity = self.cfg.get("expected_roothash")
+        if want_verity:
+            got = self._verity_roothash()
+            return got is not None and got == str(want_verity).strip().lower()
+        want_sha = self.cfg.get("expected_base_sha256")
+        if want_sha:
+            got = self._base_sha256()
+            return got is not None and got == str(want_sha).strip().lower()
+        # nothing pinned -> reference/unpinned posture (read-only base assumed trusted)
         return True
