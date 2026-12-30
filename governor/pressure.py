@@ -31,10 +31,15 @@ def _read_psi(path):
 class PressureReader:
     """Reads global and optional per-cgroup pressure. All values are percentages 0..100."""
 
-    def __init__(self, cgroup_path=None, host_root="/proc/pressure", simulated=None):
+    def __init__(self, cgroup_path=None, host_root="/proc/pressure", simulated=None,
+                 power_controller=None):
         self.cgroup_path = cgroup_path
         self.host_root = host_root
-        self._sim = simulated  # for tests: dict like {'cpu':12.0,'memory':3.0,'io':40.0}
+        self._sim = simulated  # for tests: dict like {'cpu':12.0,'memory':3.0,'io':40.0,'power':90,'thermal':85}
+        # Optional energy/thermal source (governor/power.py). When present, read() also
+        # reports host-measured 'power' (W) and 'thermal' (°C) alongside the PSI signals,
+        # so the same fail-closed admission can gate on the physical layer.
+        self.power_controller = power_controller
 
     def read(self):
         if self._sim is not None:
@@ -48,6 +53,10 @@ class PressureReader:
                 psi = _read_psi(os.path.join(self.host_root, r))
             # 'full' = everyone stalled (memory/io have it); fall back to 'some' (cpu only has some)
             res[r] = psi.get("full_avg10", psi.get("some_avg10", 0.0))
+        if self.power_controller is not None:
+            pw = self.power_controller.read()
+            res["power"] = pw.get("power_w", 0.0)      # watts
+            res["thermal"] = pw.get("temp_c", 0.0)     # °C
         return res
 
     def set_simulated(self, values):

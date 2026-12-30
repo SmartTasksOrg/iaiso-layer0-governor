@@ -23,6 +23,9 @@ class Limits:
     pressure_cpu: float = 60.0
     pressure_memory: float = 40.0
     pressure_io: float = 70.0
+    # physical-layer ceilings (host-measured via governor/power.py). None disables.
+    pressure_power: float = None        # watts: deny admission above this draw
+    pressure_thermal: float = None      # °C: deny admission above this temperature
     # lifecycle
     lease_ttl_s: float = 300.0             # (lab: credential_ttl / lease)
     reimage_on_assign: bool = True         # (lab/poison: reimage-on-assign) — or rely on partition
@@ -76,7 +79,10 @@ class PolicyEngine:
             # fail closed under host pressure (lab: fail_closed + pressure-based)
             if self.lim.fail_closed:
                 vals = self.pressure.read()
-                hot = [r for r in ("cpu", "memory", "io")
+                # cpu/memory/io are PSI %; power (W) and thermal (°C) are physical ceilings.
+                # A limit of None disables that resource; a resource absent from the reader
+                # reads as 0.0 and never trips — so this stays backward compatible.
+                hot = [r for r in ("cpu", "memory", "io", "power", "thermal")
                        if getattr(self.lim, f"pressure_{r}") is not None
                        and vals.get(r, 0.0) > getattr(self.lim, f"pressure_{r}")]
                 if hot:

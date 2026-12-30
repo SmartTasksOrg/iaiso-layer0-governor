@@ -23,12 +23,28 @@ from .integrations import plugins as _plugins
 
 class Governor:
     def __init__(self, adapter, limits: Limits = None, pressure_reader=None, clock=None,
-                 consent_secret=None, iaiso_audit="stdout", strict=True, plugin_dirs=("integrations",)):
+                 consent_secret=None, iaiso_audit="stdout", strict=True, plugin_dirs=("integrations",),
+                 power=None, trust_meter=None, hardware_kill=None,
+                 shape_before_quarantine=True, shape_power_fraction=0.5,
+                 hardware_kill_reasons=("trust_break",)):
         import time
         self.clock = clock or time.monotonic
         self.adapter = adapter
         self.lim = limits or Limits()
         self.pressure = pressure_reader or PressureReader()
+        # Physical-layer governance: the energy/thermal controller (power.py) feeds the
+        # pressure reader (so admission can gate on power/thermal) and is the shape
+        # actuator used before escalation. trust_meter turns self/judge/jury divergence
+        # into pressure; hardware_kill is the terminal, irreversible fail-closed tier.
+        self._power = power
+        if power is not None and getattr(self.pressure, "power_controller", None) is None:
+            self.pressure.power_controller = power
+        self._trust = trust_meter
+        self._hwkill = hardware_kill
+        self._shape = shape_before_quarantine
+        self._shape_fraction = shape_power_fraction
+        self._hwkill_reasons = tuple(hardware_kill_reasons)
+        self._esc = {}          # env_id -> escalation count (graduated throttle state)
         self.audit = AuditLog()
         self.policy = PolicyEngine(self.lim, self.pressure, self.audit, self.clock)
         self._consent = iaiso.make_consent_verifier(consent_secret)
@@ -88,8 +104,13 @@ class Governor:
         self.plugins.lifecycle("grant", env_id, {"principal": principal, "domain": domain, "epoch": lease.epoch})
         return lease
 
-    def heartbeat(self, env_id, token, epoch, cpu_ms=0, io_bytes=0, nesting=0):
-        """Feed HOST-measured usage into the pressure engine; act out-of-process on escalation."""
+    def heartbeat(self, env_id, token, epoch, cpu_ms=0, io_bytes=0, nesting=0,
+                  self_report=None, judge=None, jury=None):
+        """Feed HOST-measured usage into the pressure engine; act out-of-process on escalation.
+
+        Optional trust triage: pass the workload's self_report alongside an independent
+        judge (and jury) measurement of the same 0..1 quantity. A broken trust is a
+        terminal escalation; a smaller divergence adds pressure like any other source."""
         if not self.policy.authorize_action(env_id, token, epoch):
             self._emit("FENCE_REJECT", env_id, env=env_id)
             return {"ok": False, "reason": "fenced_or_expired"}
@@ -98,22 +119,47 @@ class Governor:
         extra = self.plugins.extra_pressure(env_id, {"cpu_ms": cpu_ms, "io_bytes": io_bytes, "nesting": nesting})
         if extra > 0 and (eng.pressure if eng else 0) + extra >= 1.0:
             outcome = "plugin_pressure"
+        # trust triage: self-report vs independent ground truth
+        if self._trust is not None and self_report is not None and judge is not None:
+            tr = self._trust.measure(self_report, judge, jury)
+            self._emit("TRUST", env_id, env=env_id, **tr.to_dict())
+            if tr.broken:
+                outcome = "trust_break"
+            elif tr.pressure > 0 and (eng.pressure if eng else 0) + tr.pressure >= 1.0:
+                outcome = "trust_pressure"
+
         if outcome not in ("continue", "ok", "StepOutcome.CONTINUE"):
-            self.quarantine(env_id, reason=f"pressure:{outcome}")
-            return {"ok": False, "reason": outcome, "pressure": eng.pressure if eng else None}
+            terminal = outcome in self._hwkill_reasons
+            # graduated response: shape the physical layer once before quarantine.
+            if not terminal and self._shape and self._power is not None and self._esc.get(env_id, 0) == 0:
+                self._esc[env_id] = 1
+                plan = self._power.throttle(self._shape_fraction)
+                self._emit("THROTTLE", env_id, env=env_id, reason=outcome, power=plan)
+                return {"ok": True, "outcome": "throttled", "shape": plan,
+                        "pressure": eng.pressure if eng else None}
+            self.quarantine(env_id, reason=outcome, terminal=terminal)
+            return {"ok": False, "reason": outcome, "terminal": terminal,
+                    "pressure": eng.pressure if eng else None}
         return {"ok": True, "outcome": outcome, "pressure": eng.pressure if eng else None}
 
-    def quarantine(self, env_id, reason):
-        self._emit("QUARANTINE", env_id, env=env_id, reason=reason)
+    def quarantine(self, env_id, reason, terminal=False):
+        self._emit("QUARANTINE", env_id, env=env_id, reason=reason, terminal=terminal)
         self.plugins.lifecycle("quarantine", env_id, {"reason": reason})
+        # terminal tier: irreversible physical fail-closed (zeroize / crypto-erase /
+        # attest-revoke) before the ordinary teardown. Safe primitives only.
+        if terminal and self._hwkill is not None:
+            rec = self._hwkill.execute(env_id, reason)
+            self._emit("HARDWARE_KILL", env_id, env=env_id, reason=reason, result=rec)
         self.adapter.destroy(env_id, scrub=self.lim.scrub_on_teardown)   # independent kill switch
         self.policy.release(env_id)
         self._engines.pop(env_id, None)
+        self._esc.pop(env_id, None)
 
     def release(self, env_id, token=None, epoch=None):
         if self.policy.release(env_id):                 # verified teardown + epoch supersede
             self.adapter.destroy(env_id, scrub=self.lim.scrub_on_teardown)
             self._engines.pop(env_id, None)
+            self._esc.pop(env_id, None)
             self._emit("RELEASE", env_id, env=env_id)
             self.plugins.lifecycle("release", env_id, {})
             return True
