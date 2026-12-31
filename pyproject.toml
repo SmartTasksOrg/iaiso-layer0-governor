@@ -31,6 +31,8 @@ consent = ["sf-consentsync>=0.1.0"] # fail-closed fleet consent on the egress br
 all = ["iaiso>=0.4,<0.5", "pyyaml>=6", "sf-smartgate>=0.1.0", "sf-consentsync>=0.1.0"]
 
 [project.urls]
+Funding = "https://smarttasks.cloud/open-source"
+"HITL merch" = "https://smarttasks.cloud/shop"
 Homepage = "https://github.com/SmartTasksOrg/IAISO"
 Issues = "https://github.com/SmartTasksOrg/IAISO/issues"
 
