@@ -54,6 +54,30 @@ It enforces twelve controls, each independently configurable, each mapped to a v
 > See [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for the full list of abuse classes addressed and
 > the trust boundaries, and [docs/SPECIFICATION.md](docs/SPECIFICATION.md) for the normative controls.
 
+## Physical-layer governance (added in 0.2.0–0.4.0)
+
+Beyond CPU, memory and I/O, Layer 0 now governs the *physical* envelope and adds trust and terminal
+tiers — all still host-measured and enforced from outside the workload:
+
+- **Energy & thermal pressure** (`governor/power.py`) — reads RAPL/NVML and thermal sensors as
+  additional pressure dimensions and can cap power draw, so a workload is shaped by measured watts and
+  temperature, not only scheduler pressure. Shaping happens *before* quarantine.
+- **Trust triage** (`governor/trust.py`) — a workload's self-report is scored against independent
+  *judge* and *jury* measurements; when the independents agree and the self-report diverges, that
+  divergence is a lie signal that breaks trust and raises pressure. Capability-to-abuse is a governed
+  input, not an afterthought.
+- **Hardware-kill terminal tier** (`governor/hardware_kill.py`) — safe, irreversible last-resort
+  primitives (crypto-erase, TPM zeroize, attestation revoke, power-off), planned dry-run first; no
+  incendiary or hardware-destructive actions.
+- **Measured-boot attestation** — the Firecracker adapter verifies a pinned dm-verity roothash / base
+  image digest before admitting work, so an unmeasured or modified base is refused.
+- **Pressure-gated egress with fail-closed consent** (`governor/integrations/smartgate_egress.py`;
+  extras `[egress]`, `[consent]`) — outbound calls are scored by endpoint risk tier × host pressure
+  through [sf-smartgate](https://github.com/SmartTasksOrg/sf-smartgate), and **consent is checked
+  first, fail-closed**, via [sf-consentsync](https://github.com/SmartTasksOrg/sf-consentsync): a
+  revoked consent denies egress everywhere. Install the full surface with
+  `pip install "iaiso-layer0-governor[all]"`.
+
 ## Why "Layer 0"
 
 IAIso's SDK bounds a *cooperating* agent inside its process and, by its own documentation, can be
