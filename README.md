@@ -78,6 +78,27 @@ tiers — all still host-measured and enforced from outside the workload:
   revoked consent denies egress everywhere. Install the full surface with
   `pip install "iaiso-layer0-governor[all]"`.
 
+## Orbital / disconnected-edge adapter (`governor/orbital/`)
+
+For satellite and remote-edge nodes that are power- and thermal-bound,
+link-intermittent and physically unreachable, three pieces extend the primitives
+above (stdlib-only, tested in `tests/test_orbital.py`; **no satellite hardware is
+assumed** — the telemetry reader degrades to safe defaults when nothing is bound):
+
+- **`OrbitalTelemetryReader`** — maps a satellite's power/thermal envelope to the
+  Layer-0 power/thermal pressure dimensions; eclipse collapses the power cap to the
+  battery budget, so the same load raises pressure.
+- **`DownlinkGovernor`** — governs downlink egress by ground-station contact window,
+  per-window bandwidth budget, endpoint risk tier × host pressure, and
+  **fail-closed consent** (checked first); outside a window or over budget it
+  *defers* to the next contact rather than failing open.
+- **`ConstellationReconciler`** — flags a node whose self-report diverges from what
+  its peers measure (a radiation-fault or compromise signal), composing the
+  more-severe of the node's own verdict and the divergence verdict.
+
+This governs *around* the hard physics (radiation hardening, radiative cooling); it
+does not solve it. See the orbital / disconnected-edge tier in the IAIso spec.
+
 ## Why "Layer 0"
 
 IAIso's SDK bounds a *cooperating* agent inside its process and, by its own documentation, can be
